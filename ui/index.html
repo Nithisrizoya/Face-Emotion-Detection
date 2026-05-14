@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <title>AI Facial Expression Detection</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
+    rel="stylesheet">
+
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: "Poppins", sans-serif;
+      background: #f5f7fb;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 30px;
+      color: #1e293b;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 850px;
+      background: white;
+      border-radius: 24px;
+      padding: 35px;
+      box-shadow:
+        0 10px 30px rgba(0, 0, 0, 0.08),
+        0 4px 12px rgba(0, 0, 0, 0.04);
+    }
+
+    .header {
+      text-align: center;
+      margin-bottom: 30px;
+    }
+
+    .header h1 {
+      font-size: 38px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .header p {
+      margin-top: 10px;
+      color: #64748b;
+      font-size: 16px;
+    }
+
+    .video-wrapper {
+      position: relative;
+      width: 100%;
+      max-width: 720px;
+      height: 540px;
+      margin: auto;
+      border-radius: 20px;
+      overflow: hidden;
+      background: #000;
+      border: 4px solid #e2e8f0;
+    }
+
+    video,
+    #overlay {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      top: 0;
+      left: 0;
+      object-fit: cover;
+    }
+
+    .controls {
+      display: flex;
+      justify-content: center;
+      gap: 18px;
+      margin-top: 30px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      padding: 14px 30px;
+      border: none;
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.25s ease;
+      font-family: inherit;
+    }
+
+    .start-btn {
+      background: #2563eb;
+      color: white;
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.3);
+    }
+
+    .start-btn:hover {
+      background: #1d4ed8;
+      transform: translateY(-2px);
+    }
+
+    .stop-btn {
+      background: #ef4444;
+      color: white;
+      box-shadow: 0 4px 14px rgba(239, 68, 68, 0.3);
+    }
+
+    .stop-btn:hover {
+      background: #dc2626;
+      transform: translateY(-2px);
+    }
+
+    .status-card {
+      margin-top: 28px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      padding: 20px;
+      text-align: center;
+    }
+
+    .status-title {
+      font-size: 14px;
+      color: #64748b;
+      margin-bottom: 8px;
+      font-weight: 500;
+    }
+
+    #status {
+      font-size: 28px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .footer {
+      margin-top: 30px;
+      text-align: center;
+      color: #94a3b8;
+      font-size: 14px;
+    }
+
+    @media (max-width: 768px) {
+      .container {
+        padding: 20px;
+      }
+
+      .header h1 {
+        font-size: 28px;
+      }
+
+      .video-wrapper {
+        height: 420px;
+      }
+
+      #status {
+        font-size: 22px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="container">
+
+    <div class="header">
+      <h1>AI Facial Expression Detection</h1>
+      <p>Real-time emotion recognition using live camera feed</p>
+    </div>
+
+    <div class="video-wrapper">
+      <video id="video" autoplay playsinline></video>
+      <canvas id="overlay"></canvas>
+    </div>
+
+    <div class="controls">
+      <button class="start-btn" onclick="startDetection()">
+        Start Detection
+      </button>
+
+      <button class="stop-btn" onclick="stopDetection()">
+        Stop Detection
+      </button>
+    </div>
+
+    <div class="status-card">
+      <div class="status-title">CURRENT EXPRESSION</div>
+      <div id="status">Waiting...</div>
+    </div>
+
+    <div class="footer">
+      Powered by FastAPI + AI Emotion Detection
+    </div>
+
+  </div>
+
+  <canvas id="captureCanvas" style="display:none;"></canvas>
+
+  <script>
+    const video = document.getElementById("video");
+    const overlay = document.getElementById("overlay");
+    const overlayCtx = overlay.getContext("2d");
+    const captureCanvas = document.getElementById("captureCanvas");
+    const statusText = document.getElementById("status");
+
+    const API_URL = "http://127.0.0.1:8002/predict";
+
+    let intervalId = null;
+    let isProcessing = false;
+
+    overlay.width = 720;
+    overlay.height = 540;
+
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: false
+        });
+
+        video.srcObject = stream;
+
+      } catch (error) {
+        alert("Camera permission denied");
+        console.error(error);
+      }
+    }
+
+    async function captureAndPredict() {
+
+      if (isProcessing) return;
+      if (video.videoWidth === 0 || video.videoHeight === 0) return;
+
+      isProcessing = true;
+
+      captureCanvas.width = video.videoWidth;
+      captureCanvas.height = video.videoHeight;
+
+      const captureCtx = captureCanvas.getContext("2d");
+
+      captureCtx.drawImage(
+        video,
+        0,
+        0,
+        captureCanvas.width,
+        captureCanvas.height
+      );
+
+      captureCanvas.toBlob(async function (blob) {
+
+        if (!blob) {
+          isProcessing = false;
+          return;
+        }
+
+        const formData = new FormData();
+        formData.append("image", blob, "frame.jpg");
+
+        try {
+
+          const response = await fetch(API_URL, {
+            method: "POST",
+            body: formData
+          });
+
+          const data = await response.json();
+
+          overlayCtx.clearRect(
+            0,
+            0,
+            overlay.width,
+            overlay.height
+          );
+
+          if (data.face_detected && data.face && data.face.box) {
+
+            drawFaceBox(data);
+
+            statusText.innerText =
+              `${data.label.toUpperCase()} (${Math.round(data.confidence * 100)}%)`;
+
+          } else {
+
+            statusText.innerText = "NO FACE DETECTED";
+          }
+
+        } catch (error) {
+
+          console.error(error);
+          statusText.innerText = "API ERROR";
+        }
+
+        isProcessing = false;
+
+      }, "image/jpeg");
+
+    }
+
+    function drawFaceBox(data) {
+
+      const box = data.face.box;
+
+      const x1 = box[0];
+      const y1 = box[1];
+      const x2 = box[2];
+      const y2 = box[3];
+
+      const scaleX = overlay.width / video.videoWidth;
+      const scaleY = overlay.height / video.videoHeight;
+
+      const x = x1 * scaleX;
+      const y = y1 * scaleY;
+
+      const width = (x2 - x1) * scaleX;
+      const height = (y2 - y1) * scaleY;
+
+      const label =
+        `${data.label} ${Math.round(data.confidence * 100)}%`;
+
+      overlayCtx.strokeStyle = "#2563eb";
+      overlayCtx.lineWidth = 4;
+
+      overlayCtx.strokeRect(
+        x,
+        y,
+        width,
+        height
+      );
+
+      overlayCtx.font = "bold 22px Poppins";
+
+      const textWidth =
+        overlayCtx.measureText(label).width;
+
+      overlayCtx.fillStyle = "#2563eb";
+
+      overlayCtx.fillRect(
+        x,
+        y - 38,
+        textWidth + 24,
+        38
+      );
+
+      overlayCtx.fillStyle = "white";
+
+      overlayCtx.fillText(
+        label,
+        x + 12,
+        y - 12
+      );
+    }
+
+    function startDetection() {
+
+      if (intervalId) return;
+
+      statusText.innerText = "DETECTING...";
+
+      intervalId = setInterval(() => {
+        captureAndPredict();
+      }, 500);
+    }
+
+    function stopDetection() {
+
+      clearInterval(intervalId);
+
+      intervalId = null;
+
+      overlayCtx.clearRect(
+        0,
+        0,
+        overlay.width,
+        overlay.height
+      );
+
+      statusText.innerText = "STOPPED";
+    }
+
+    startCamera();
+  </script>
+
+</body>
+
+</html>
